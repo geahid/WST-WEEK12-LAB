@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live messages</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; }
+    .error { color: #b00020; }
+    li small { color: #777; }
+  </style>
+</head>
+<body>
+  <h1>Live messages</h1>
+  <p>
+    <label for="key">API key</label>
+    <input type="password" id="key" size="34" placeholder="paste your key">
+    <button id="start" type="button">Start</button>
+  </p>
+  <p id="state" role="status"></p>
+  <ul id="messages"></ul>
+
+  <script>
+    const POLL_MS = 5000;
+    const ul = document.getElementById("messages");
+    const state = document.getElementById("state");
+    const keyInput = document.getElementById("key");
+    let lastId = 0;           // only ask for rows newer than this -> tiny requests, not the whole list
+    let timer = null;
+    let busy = false;         // never overlap two ticks
+
+    async function tick() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const res = await fetch("api/messages.php?since=" + lastId, {
+          headers: { "Authorization": "Bearer " + keyInput.value.trim() }
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        for (const m of data.messages) {
+          const li = document.createElement("li");
+          li.textContent = m.body + " ";                       // textContent, never innerHTML
+          const when = document.createElement("small");
+          when.textContent = m.created_at;
+          li.appendChild(when);
+          ul.appendChild(li);
+        }
+        lastId = data.newest_id;
+        state.className = ""; state.textContent = "Live. Last checked " + new Date().toLocaleTimeString();
+      } catch (err) {                                          // a failed tick must not kill the loop
+        state.className = "error";
+        state.textContent = "Connection problem - will retry in 5 seconds.";
+      } finally {
+        busy = false;
+      }
+    }
+
+    function start() {
+      stop();
+      tick();
+      timer = setInterval(tick, POLL_MS);
+    }
+    function stop() { if (timer !== null) { clearInterval(timer); timer = null; } }
+
+    // Pause when the tab is hidden; catch up immediately when it returns.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { stop(); state.textContent = "Paused (tab hidden)."; }
+      else if (keyInput.value.trim() !== "") { start(); }
+    });
+    document.getElementById("start").addEventListener("click", () => {
+      lastId = 0; ul.replaceChildren(); start();
+    });
+  </script>
+</body>
+</html>

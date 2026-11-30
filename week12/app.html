@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Week 12 — Student API</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { max-width: 850px; margin: 40px auto; padding: 0 18px; font: 16px/1.5 Arial, sans-serif; color: #20242a; background: #f5f6f8; }
+    h1, h2 { color: #172033; }
+    section { background: white; border: 1px solid #dfe3e8; border-radius: 10px; padding: 20px; margin: 18px 0; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    input, select, button { font: inherit; padding: 9px 11px; border: 1px solid #bbc3ce; border-radius: 6px; }
+    input, select { width: 100%; }
+    button { margin: 12px 8px 0 0; cursor: pointer; background: #1e5da8; color: white; border: 0; }
+    button.secondary { background: #596579; }
+    #status { min-height: 24px; }
+    #status.error, #test-result.error { color: #a12622; }
+    #status.success, #test-result.success { color: #176b38; }
+    ul { padding-left: 22px; }
+    li { padding: 5px 0; }
+    code { background: #eef1f5; padding: 2px 5px; }
+  </style>
+</head>
+<body>
+  <h1>Week 12 — Student API</h1>
+  <p>This page loads students from <code>api/students.php</code> and creates records using JSON.</p>
+
+  <section>
+    <h2>Students</h2>
+    <p id="status" role="status" aria-live="polite">Loading students…</p>
+    <ul id="student-list"></ul>
+    <button id="reload" class="secondary" type="button">Reload list</button>
+  </section>
+
+  <section>
+    <h2>Add a student</h2>
+    <form id="student-form">
+      <label for="name">Name</label>
+      <input id="name" name="name" maxlength="100" required>
+      <label for="email">Email (required, must be unique)</label>
+      <input id="email" name="email" type="email" maxlength="120" required>
+      <label for="year-level">Year level</label>
+      <select id="year-level" name="year_level">
+        <option value="1">1st Year</option><option value="2">2nd Year</option>
+        <option value="3">3rd Year</option><option value="4">4th Year</option>
+        <option value="5">5th Year</option>
+      </select>
+      <button type="submit">Save student</button>
+    </form>
+    <p id="form-status" role="status" aria-live="polite"></p>
+    <button id="missing-test" class="secondary" type="button">Test missing-name 400</button>
+    <p id="test-result" role="status" aria-live="polite"></p>
+  </section>
+
+  <script>
+    const list = document.querySelector('#student-list');
+    const status = document.querySelector('#status');
+    const form = document.querySelector('#student-form');
+    const formStatus = document.querySelector('#form-status');
+
+    async function loadStudents() {
+      status.textContent = 'Loading students…';
+      status.className = '';
+      list.replaceChildren();
+      try {
+        const response = await fetch('api/students.php');
+        if (!response.ok) {
+          const problem = await response.json();
+          throw new Error(problem.error || `Request failed (${response.status})`);
+        }
+        const students = await response.json();
+        if (students.length === 0) {
+          status.textContent = 'No students yet.';
+          return;
+        }
+        students.forEach(student => {
+          const item = document.createElement('li');
+          item.textContent = `${student.name} — ${student.email || 'No email'} — Year ${student.year_level} (ID: ${student.id})`;
+          list.append(item);
+        });
+        status.textContent = `${students.length} student(s) loaded.`;
+      } catch (error) {
+        status.textContent = 'Could not load students. Check that Apache and MySQL are running, then try again.';
+        status.className = 'error';
+        console.error(error);
+      }
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      formStatus.textContent = 'Saving…';
+      formStatus.className = '';
+      const values = Object.fromEntries(new FormData(form));
+      values.year_level = Number(values.year_level);
+      try {
+        const response = await fetch('api/students.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(values)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${result.error || 'Request failed.'}`);
+        form.reset();
+        formStatus.textContent = `Created student #${result.id}: ${result.name} (HTTP ${response.status}).`;
+        formStatus.className = 'success';
+        await loadStudents();
+      } catch (error) {
+        formStatus.textContent = error.message;
+        formStatus.className = 'error';
+      }
+    });
+
+    document.querySelector('#reload').addEventListener('click', loadStudents);
+    document.querySelector('#missing-test').addEventListener('click', async () => {
+      const output = document.querySelector('#test-result');
+      output.textContent = 'Testing…';
+      output.className = '';
+      try {
+        const response = await fetch('api/students.php', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+        });
+        const result = await response.json();
+        output.textContent = `HTTP ${response.status}: ${result.error}`;
+        output.className = response.status === 400 ? 'success' : 'error';
+      } catch (error) {
+        output.textContent = 'Test failed: ' + error.message;
+        output.className = 'error';
+      }
+    });
+
+    loadStudents();
+  </script>
+</body>
+</html>
