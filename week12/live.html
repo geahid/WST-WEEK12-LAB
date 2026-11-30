@@ -1,76 +1,94 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live messages</title>
-  <style>
-    body { font-family: Arial, sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; }
-    .error { color: #b00020; }
-    li small { color: #777; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Messages — Week 12</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 18px;background:#f7f7f7;color:#222}
+main{background:#fff;padding:24px;border-radius:14px;box-shadow:0 3px 18px #0001}label{display:block;margin:12px 0 5px}input{width:100%;padding:11px;border:1px solid #bbb;border-radius:8px}button{margin:12px 8px 0 0;padding:10px 16px;border:0;border-radius:8px;background:#e87524;color:#fff;font-weight:600;cursor:pointer}button:disabled{opacity:.5}#status{padding:10px;background:#f1f1f1;border-radius:8px;margin:16px 0}li{padding:10px 0;border-bottom:1px solid #eee;overflow-wrap:anywhere}.muted{color:#666;font-size:.9rem}
+</style>
 </head>
-<body>
-  <h1>Live messages</h1>
-  <p>
-    <label for="key">API key</label>
-    <input type="password" id="key" size="34" placeholder="paste your key">
-    <button id="start" type="button">Start</button>
-  </p>
-  <p id="state" role="status"></p>
-  <ul id="messages"></ul>
+<body><main>
+<h1>Live messages</h1>
+<p class="muted">The page checks for new messages every five seconds. Polling pauses when this tab is hidden.</p>
+<label for="apiKey">API key</label>
+<input id="apiKey" type="password" autocomplete="off" placeholder="Paste the key generated for this project">
+<button id="start">Start live updates</button><button id="stop" disabled>Stop</button>
+<p id="status" role="status">Enter your API key and start.</p>
+<ul id="messages" aria-live="polite"></ul>
+</main>
+<script>
+const keyInput = document.querySelector('#apiKey');
+const startButton = document.querySelector('#start');
+const stopButton = document.querySelector('#stop');
+const statusBox = document.querySelector('#status');
+const list = document.querySelector('#messages');
+let timer = null;
+let newestId = 0;
+let busy = false;
 
-  <script>
-    const POLL_MS = 5000;
-    const ul = document.getElementById("messages");
-    const state = document.getElementById("state");
-    const keyInput = document.getElementById("key");
-    let lastId = 0;           // only ask for rows newer than this -> tiny requests, not the whole list
-    let timer = null;
-    let busy = false;         // never overlap two ticks
-
-    async function tick() {
-      if (busy || document.hidden) return;
-      busy = true;
-      try {
-        const res = await fetch("api/messages.php?since=" + lastId, {
-          headers: { "Authorization": "Bearer " + keyInput.value.trim() }
+async function poll() {
+    if (busy || document.hidden || !keyInput.value.trim()) return;
+    busy = true;
+    try {
+        const response = await fetch(`api/messages.php?since=${newestId}`, {
+            headers: { 'X-API-Key': keyInput.value.trim() },
+            cache: 'no-store'
         });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        for (const m of data.messages) {
-          const li = document.createElement("li");
-          li.textContent = m.body + " ";                       // textContent, never innerHTML
-          const when = document.createElement("small");
-          when.textContent = m.created_at;
-          li.appendChild(when);
-          ul.appendChild(li);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+
+        for (const message of result.data) {
+            const item = document.createElement('li');
+            const heading = document.createElement('strong');
+            heading.textContent = `${message.sender}: `;
+            const body = document.createElement('span');
+            body.textContent = message.body;
+            const time = document.createElement('div');
+            time.className = 'muted';
+            time.textContent = message.created_at;
+            item.append(heading, body, time);
+            list.append(item);
+            newestId = Math.max(newestId, Number(message.id));
         }
-        lastId = data.newest_id;
-        state.className = ""; state.textContent = "Live. Last checked " + new Date().toLocaleTimeString();
-      } catch (err) {                                          // a failed tick must not kill the loop
-        state.className = "error";
-        state.textContent = "Connection problem - will retry in 5 seconds.";
-      } finally {
+        newestId = Math.max(newestId, Number(result.newest_id) || 0);
+        statusBox.textContent = `Connected. Latest message ID: ${newestId}. Next check in 5 seconds.`;
+    } catch (error) {
+        // Keep the timer running; the next tick can recover after a temporary failure.
+        statusBox.textContent = `Could not update messages: ${error.message}. Will retry in 5 seconds.`;
+    } finally {
         busy = false;
-      }
     }
+}
 
-    function start() {
-      stop();
-      tick();
-      timer = setInterval(tick, POLL_MS);
+function start() {
+    if (!keyInput.value.trim()) {
+        statusBox.textContent = 'Please enter your API key first.';
+        return;
     }
-    function stop() { if (timer !== null) { clearInterval(timer); timer = null; } }
-
-    // Pause when the tab is hidden; catch up immediately when it returns.
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) { stop(); state.textContent = "Paused (tab hidden)."; }
-      else if (keyInput.value.trim() !== "") { start(); }
-    });
-    document.getElementById("start").addEventListener("click", () => {
-      lastId = 0; ul.replaceChildren(); start();
-    });
-  </script>
-</body>
-</html>
+    stop();
+    newestId = 0;
+    list.replaceChildren();
+    startButton.disabled = true;
+    stopButton.disabled = false;
+    poll();
+    timer = setInterval(poll, 5000);
+}
+function stop() {
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+    startButton.disabled = false;
+    stopButton.disabled = true;
+}
+startButton.addEventListener('click', start);
+stopButton.addEventListener('click', stop);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        statusBox.textContent = 'Paused while this tab is hidden.';
+    } else if (timer !== null) {
+        poll();
+    }
+});
+</script>
+</body></html>
